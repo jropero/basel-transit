@@ -759,12 +759,45 @@ button:disabled {
 }
 
 .trip-head {
+  display: block;
+  width: 100%;
+  text-align: left;
   margin: 0 0 8px;
   font-size: var(--t-item);
   font-weight: 300;
 }
 
+.trip-head[aria-pressed='true'] {
+  color: var(--accent);
+}
+
 .trip-head span {
+  font-size: var(--t-small);
+  color: var(--muted);
+}
+
+/* Live wait to the selected trip's first vehicle, pinned while the results scroll. */
+.wait {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 8px calc(var(--gutter) * -1) 12px;
+  padding: 10px var(--gutter) 12px;
+  background: var(--bar);
+  border-bottom: 2px solid var(--accent);
+}
+
+.wait-clock {
+  font-size: var(--t-pivot);
+  font-weight: 300;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.wait-label {
   font-size: var(--t-small);
   color: var(--muted);
 }

@@ -4,6 +4,7 @@ import Alerts, { AlertMark } from './Alerts.tsx';
 import AppBar from './AppBar.tsx';
 import { Icon } from './icons.tsx';
 import RefreshBar, { REFRESH_MS } from './RefreshBar.tsx';
+import { useNow } from './useNow.ts';
 import {
   hhmm,
   loadRoutes,
@@ -47,6 +48,42 @@ function changesLabel(transfers: number) {
   return `${transfers} change${transfers > 1 ? 's' : ''}`;
 }
 
+const rideOf = (t: Trip) => t.legs.find(l => l.kind === 'ride');
+
+const startOf = (t: Trip) => {
+  const ride = rideOf(t);
+  if (ride?.kind === 'ride') return { at: ride.fromTime, place: short(ride.from) };
+  return { at: t.start, place: '' };
+};
+
+// Seconds left, rounded up, as mm:ss; never negative.
+const waitClock = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+console.assert(
+  waitClock(5 * 60_000 + 23_000) === '05:23' && waitClock(-1000) === '00:00',
+  'waitClock',
+);
+
+// Pinned above the results: mm:ss to the selected trip's first vehicle, live every second.
+function WaitCounter({ trip, now }: { trip: Trip | undefined; now: number }) {
+  const start = trip ? startOf(trip) : null;
+  if (!start) return null;
+  const waitMs = start.at.getTime() - now;
+  const clock = waitClock(waitMs);
+  const label =
+    waitMs > 0
+      ? `until departure from ${start.place || 'the first stop'}`
+      : 'departure time passed';
+  return (
+    <div className="wait" role="timer" aria-label={waitMs > 0 ? `${clock} ${label}` : label}>
+      <span className="wait-clock">{clock}</span>
+      <span className="wait-label">{label}</span>
+    </div>
+  );
+}
+
 export default function RoutePlanner({
   from: initialFrom,
   shown,
@@ -67,6 +104,7 @@ export default function RoutePlanner({
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [openLeg, setOpenLeg] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
 
   // The pane stays mounted: follow the stop picked on the departures pane.
   useEffect(() => {
@@ -167,7 +205,11 @@ export default function RoutePlanner({
     setLoadedAt(null);
     setStatus('');
     setOpenLeg(null);
+    setPicked(null);
   }
+
+  const now = useNow(1000);
+  const pickedTrip = trips.find(t => t.key === picked);
 
   const same = (r: Route) => r.from.ref === ends.from?.ref && r.to.ref === ends.to?.ref;
   const label = (r: Route) => `${short(r.from.name)} → ${short(r.to.name)}`;
@@ -290,69 +332,81 @@ export default function RoutePlanner({
 
       <Alerts situations={situations} ids={trips.flatMap(t => t.alerts)} />
 
-      {trips.map((t, i) => (
-        <section key={i} className="trip">
-          <p className="trip-head">
-            {hhmm(t.start)} → {hhmm(t.end)}
-            <AlertMark on={t.alerts.length > 0} />
-            {t.legs.some(l => l.kind === 'ride' && l.cancelled) && (
-              <span className="tag bad">
-                <Icon name="alert" size={12} /> cancelled leg
+      <WaitCounter trip={pickedTrip} now={now} />
+
+      {trips.map((t, i) => {
+        const key = t.key;
+        const selected = key === picked;
+        return (
+          <section key={key} className="trip">
+            <button
+              className="trip-head tilt"
+              aria-pressed={selected}
+              onClick={() => setPicked(selected ? null : key)}
+            >
+              {hhmm(t.start)} → {hhmm(t.end)}
+              <AlertMark on={t.alerts.length > 0} />
+              {t.legs.some(l => l.kind === 'ride' && l.cancelled) && (
+                <span className="tag bad">
+                  <Icon name="alert" size={12} /> cancelled leg
+                </span>
+              )}
+              <span>
+                {' '}
+                · {t.minutes} min · {changesLabel(t.transfers)}
               </span>
+            </button>
+            {t.legs.map((l, j) =>
+              l.kind === 'walk' ? (
+                <p key={j} className="leg walk">
+                  walk {l.minutes} min
+                </p>
+              ) : (
+                <Fragment key={j}>
+                  <button
+                    className={l.cancelled ? 'leg cancelled tilt' : 'leg tilt'}
+                    aria-expanded={openLeg === `${i}-${j}`}
+                    onClick={() => setOpenLeg(openLeg === `${i}-${j}` ? null : `${i}-${j}`)}
+                  >
+                    <span className={`tile sm ${l.mode}`}>
+                      <b>{l.line}</b>
+                    </span>
+                    <span>
+                      {short(l.from)} <strong>{hhmm(l.fromTime)}</strong>
+                      <AccessMark level={l.access} replacement={l.replacement} />
+                      {l.delay > 0 && !l.cancelled && (
+                        <span className="late"> +{l.delay}'</span>
+                      )}
+                      <Diverted on={l.deviation} />
+                      {l.cancelled && <span className="tag bad">cancelled</span>}
+                      {l.quay.planned && (
+                        <>
+                          {' '}
+                          · <QuayMark quay={l.quay} />
+                        </>
+                      )}
+                      <br />→ {short(l.alight)} {hhmm(l.alightTime)}
+                    </span>
+                  </button>
+                  {openLeg === `${i}-${j}` && (
+                    <ul className="route sm">
+                      {l.stops.length ? (
+                        l.stops.map((s, k) => (
+                          <li key={k}>
+                            {short(s.name)} {hhmm(s.time)}
+                          </li>
+                        ))
+                      ) : (
+                        <li>no intermediate stops</li>
+                      )}
+                    </ul>
+                  )}
+                </Fragment>
+              ),
             )}
-            <span>
-              {' '}
-              · {t.minutes} min · {changesLabel(t.transfers)}
-            </span>
-          </p>
-          {t.legs.map((l, j) =>
-            l.kind === 'walk' ? (
-              <p key={j} className="leg walk">
-                walk {l.minutes} min
-              </p>
-            ) : (
-              <Fragment key={j}>
-                <button
-                  className={l.cancelled ? 'leg cancelled tilt' : 'leg tilt'}
-                  aria-expanded={openLeg === `${i}-${j}`}
-                  onClick={() => setOpenLeg(openLeg === `${i}-${j}` ? null : `${i}-${j}`)}
-                >
-                  <span className={`tile sm ${l.mode}`}>
-                    <b>{l.line}</b>
-                  </span>
-                  <span>
-                    {short(l.from)} <strong>{hhmm(l.fromTime)}</strong>
-                    <AccessMark level={l.access} replacement={l.replacement} />
-                    {l.delay > 0 && !l.cancelled && <span className="late"> +{l.delay}'</span>}
-                    <Diverted on={l.deviation} />
-                    {l.cancelled && <span className="tag bad">cancelled</span>}
-                    {l.quay.planned && (
-                      <>
-                        {' '}
-                        · <QuayMark quay={l.quay} />
-                      </>
-                    )}
-                    <br />→ {short(l.alight)} {hhmm(l.alightTime)}
-                  </span>
-                </button>
-                {openLeg === `${i}-${j}` && (
-                  <ul className="route sm">
-                    {l.stops.length ? (
-                      l.stops.map((s, k) => (
-                        <li key={k}>
-                          {short(s.name)} {hhmm(s.time)}
-                        </li>
-                      ))
-                    ) : (
-                      <li>no intermediate stops</li>
-                    )}
-                  </ul>
-                )}
-              </Fragment>
-            ),
-          )}
-        </section>
-      ))}
+          </section>
+        );
+      })}
 
       {status && <p className="status">{status}</p>}
     </>

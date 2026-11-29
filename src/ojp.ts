@@ -353,6 +353,7 @@ export type Leg =
   | { kind: 'walk'; minutes: number };
 
 export type Trip = {
+  key: string;
   start: Date;
   end: Date;
   minutes: number;
@@ -409,8 +410,24 @@ function parseLeg(leg: Element): Leg | null {
   return transfer ? { kind: 'walk', minutes: isoMinutes(text(transfer, 'Duration')) } : null;
 }
 
+// Stable connection id across live refreshes: the planned first ride, not the shifting estimate.
+const tripKey = (t: Element) => {
+  const leg = all(t, 'TimedLeg')[0];
+  if (!leg) return `walk:${text(t, 'StartTime')}`;
+  const board = all(leg, 'LegBoard')[0];
+  const alight = all(leg, 'LegAlight')[0];
+  if (!board || !alight) return `leg:${text(t, 'StartTime')}`;
+  return [
+    text(leg, 'PublishedServiceName'),
+    text(board, 'StopPointName'),
+    text(board, 'TimetabledTime'),
+    text(alight, 'StopPointName'),
+  ].join('|');
+};
+
 export const parseTrips = (doc: Document): Trip[] =>
   all(doc, 'Trip').map(t => ({
+    key: tripKey(t),
     start: new Date(text(t, 'StartTime')),
     end: new Date(text(t, 'EndTime')),
     minutes: isoMinutes(text(t, 'Duration')),
@@ -442,6 +459,14 @@ if (typeof DOMParser !== 'undefined') {
       f.quay.actual === '10',
     'situations/flags',
   );
+  const tripDoc = parseXml(
+    `<R xmlns="x"><Trip><StartTime>now</StartTime><Leg><TimedLeg>` +
+      `<PublishedServiceName>2</PublishedServiceName>` +
+      `<LegBoard><StopPointName>A</StopPointName><TimetabledTime>t</TimetabledTime></LegBoard>` +
+      `<LegAlight><StopPointName>B</StopPointName></LegAlight>` +
+      `</TimedLeg></Leg></Trip></R>`,
+  );
+  console.assert(tripKey(all(tripDoc, 'Trip')[0]) === '2|A|t|B', 'tripKey');
 }
 
 // Follow a vehicle: OJPTripInfoRequest returns every call of one journey (PreviousCall, OnwardCall in

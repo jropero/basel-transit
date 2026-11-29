@@ -42,6 +42,7 @@ import { FollowTrip, StopLink, TownRow, TripPicker, type FollowEnv } from './Fol
 import RefreshBar, { REFRESH_MS } from './RefreshBar.tsx';
 import RoutePlanner from './Route.tsx';
 import { InfoButton, StopInfo, useInfoToggle } from './StopInfo.tsx';
+import { useNow } from './useNow.ts';
 import { WeatherMark } from './Weather.tsx';
 
 // `to` is the row label: the destination, or "from <origin>" on the arrivals board, where `dir`
@@ -276,16 +277,6 @@ function everyLabel(
   const h =
     headway(list.filter(d => !d.cancelled).map(d => d.planned.getTime() / 60000)) ?? g?.headway;
   return h ? `every ~${h} min` : null;
-}
-
-// Wall clock for countdowns, ticking independently of the 15s data refresh.
-function useNow(tickMs = 10_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), tickMs);
-    return () => clearInterval(id);
-  }, [tickMs]);
-  return now;
 }
 
 function DepartureRow({ d, firstTo, now }: { d: Departure; firstTo: string; now: number }) {
